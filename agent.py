@@ -1,3 +1,4 @@
+
 """Tool-calling Financial Research Agent.
 
 Supports:
@@ -6,7 +7,7 @@ Supports:
   3. `calculate`: Safe AST-based financial ratio & arithmetic calculator
 
 Runs in `local` mode (deterministic tool-calling planner, zero API keys) or
-`llm` mode (native function-calling loop with any OpenAI-compatible endpoint).
+`llm` mode (native function-calling loop with Gemini or OpenAI-compatible APIs).
 """
 
 from __future__ import annotations
@@ -24,10 +25,11 @@ from .rag_retriever import HybridRAGRetriever
 from .sql_tool import SafeSQLTool
 
 
-# Standard pricing assumptions (USD per 1M tokens) for cost reporting
-DEFAULT_INPUT_PRICE_PER_1M = 0.15   # e.g. GPT-4o-mini class
+# Standard pricing assumptions (USD per 1M tokens).
+# These are approximate OpenAI-style assumptions, not Gemini billing prices.
+DEFAULT_INPUT_PRICE_PER_1M = 0.15
 DEFAULT_OUTPUT_PRICE_PER_1M = 0.60
-LOCAL_ENERGY_PRICE_PER_1M = 0.0005  # negligible local compute estimate
+LOCAL_ENERGY_PRICE_PER_1M = 0.0005
 
 TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
@@ -38,9 +40,19 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "query": {"type": "string", "description": "Search query text."},
-                    "ticker": {"type": "string", "description": "Optional ticker filter (MRDP, ARCS, HLGE)."},
-                    "top_k": {"type": "integer", "description": "Number of passages to return.", "default": 3},
+                    "query": {
+                        "type": "string",
+                        "description": "Search query text."
+                    },
+                    "ticker": {
+                        "type": "string",
+                        "description": "Optional ticker filter (MRDP, ARCS, HLGE)."
+                    },
+                    "top_k": {
+                        "type": "integer",
+                        "description": "Number of passages to return.",
+                        "default": 3
+                    },
                 },
                 "required": ["query"],
             },
@@ -54,7 +66,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "sql": {"type": "string", "description": "Read-only SQL SELECT statement."},
+                    "sql": {
+                        "type": "string",
+                        "description": "Read-only SQL SELECT statement."
+                    },
                 },
                 "required": ["sql"],
             },
@@ -68,7 +83,10 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "expression": {"type": "string", "description": "Math expression, e.g. (18725 / 32850) * 100"},
+                    "expression": {
+                        "type": "string",
+                        "description": "Math expression, e.g. (18725 / 32850) * 100"
+                    },
                 },
                 "required": ["expression"],
             },
@@ -141,7 +159,7 @@ class FinancialResearchAgent:
         docs_dir: Path | str,
         db_path: Path | str,
         mode: str = "local",
-        model: str = "gpt-4o-mini",
+        model: str = "gemini-3.8-flash",
     ) -> None:
         self.retriever = HybridRAGRetriever(docs_dir)
         self.sql_tool = SafeSQLTool(db_path)
@@ -149,8 +167,14 @@ class FinancialResearchAgent:
         self.mode = mode
         self.model = model
 
-    def _call_tool(self, name: str, arguments: dict[str, Any], trace: list[ToolCallTrace]) -> Any:
+    def _call_tool(
+        self,
+        name: str,
+        arguments: dict[str, Any],
+        trace: list[ToolCallTrace],
+    ) -> Any:
         t0 = time.perf_counter()
+
         if name == "rag_search":
             res = self.retriever.retrieve(
                 query=arguments["query"],
@@ -163,13 +187,27 @@ class FinancialResearchAgent:
             res = self.calculator.calculate(arguments["expression"])
         else:
             raise ValueError(f"Unknown tool: {name}")
+
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        trace.append(ToolCallTrace(tool=name, arguments=arguments, result=res, latency_ms=round(elapsed_ms, 3)))
+
+        trace.append(
+            ToolCallTrace(
+                tool=name,
+                arguments=arguments,
+                result=res,
+                latency_ms=round(elapsed_ms, 3),
+            )
+        )
+
         return res
 
     def _compute_cost(self, in_tokens: int, out_tokens: int, mode: str) -> float:
         if mode == "local":
-            return ((in_tokens + out_tokens) / 1_000_000.0) * LOCAL_ENERGY_PRICE_PER_1M
+            return (
+                ((in_tokens + out_tokens) / 1_000_000.0)
+                * LOCAL_ENERGY_PRICE_PER_1M
+            )
+
         return (
             (in_tokens / 1_000_000.0) * DEFAULT_INPUT_PRICE_PER_1M
             + (out_tokens / 1_000_000.0) * DEFAULT_OUTPUT_PRICE_PER_1M
@@ -177,33 +215,98 @@ class FinancialResearchAgent:
 
     def answer(self, question: str) -> AgentResponse:
         t_start = time.perf_counter()
-        if self.mode == "llm" and os.environ.get("OPENAI_API_KEY"):
+
+        if self.mode == "llm" and (
+            os.environ.get("GEMINI_API_KEY")
+            or os.environ.get("OPENAI_API_KEY")
+        ):
             resp = self._answer_with_llm(question)
         else:
             resp = self._answer_local(question)
-        resp.latency_ms = round((time.perf_counter() - t_start) * 1000.0, 3)
+
+        resp.latency_ms = round(
+            (time.perf_counter() - t_start) * 1000.0,
+            3,
+        )
+
         return resp
 
     def _answer_with_llm(self, question: str) -> AgentResponse:
-        """Execute native OpenAI-compatible function calling loop."""
-        from openai import OpenAI  # optional dependency
+        """Execute function calling using Gemini or OpenAI."""
 
-        client = OpenAI(
-            api_key=os.environ["OPENAI_API_KEY"],
-            base_url=os.environ.get("OPENAI_BASE_URL") or None,
-        )
+        from openai import OpenAI
+
+        gemini_key = os.environ.get("GEMINI_API_KEY")
+
+        if gemini_key:
+            # Gemini API through Google's OpenAI-compatible endpoint.
+            client = OpenAI(
+                api_key=gemini_key,
+                base_url=(
+                    "https://generativelanguage.googleapis.com/v1beta/openai/"
+                ),
+            )
+        else:
+            # Standard OpenAI-compatible endpoint.
+            client = OpenAI(
+                api_key=os.environ["OPENAI_API_KEY"],
+                base_url=os.environ.get("OPENAI_BASE_URL") or None,
+            )
+
         schema = self.sql_tool.get_schema()
+
         messages: list[dict[str, Any]] = [
             {
                 "role": "system",
                 "content": (
-                    "You are a precise financial research analyst. Use `rag_search` for qualitative "
-                    "annual report facts (risks, strategy, governance), `sql_query` for exact historical "
-                    "figures (all values in USD millions), and `calculate` for all ratios/growth/arithmetic.\n\n"
-                    f"Database schema:\n{schema}"
-                ),
+    "You are an expert financial research analyst with access "
+    "to three tools: rag_search, sql_query, and calculate.\n\n"
+
+    "TOOL SELECTION RULES:\n\n"
+
+    "1. SQL TOOL:\n"
+    "Use sql_query whenever the question asks for financial "
+    "figures, revenue, profit, expenses, margins, debt, cash, "
+    "or other historical financial data.\n"
+    "Never invent financial figures. Retrieve them from the database.\n\n"
+
+    "2. CALCULATOR TOOL:\n"
+    "Use calculate whenever the question requires arithmetic, "
+    "financial ratios, percentages, margins, growth rates, "
+    "or comparisons involving calculations.\n"
+    "For financial ratios, first retrieve the required values "
+    "using SQL, then pass the exact arithmetic expression "
+    "to calculate.\n"
+    "Do not calculate ratios mentally.\n\n"
+
+    "3. RAG TOOL:\n"
+    "Use rag_search for qualitative information from annual reports, "
+    "including business overview, risks, strategy, governance, "
+    "management commentary, and strategic priorities.\n\n"
+
+    "4. MULTI-TOOL QUESTIONS:\n"
+    "When a question requests both financial metrics and qualitative "
+    "explanations, you MUST use all relevant tools.\n"
+    "For example, if asked to calculate gross margin and explain "
+    "business risks:\n"
+    "- First call sql_query to retrieve revenue and gross profit.\n"
+    "- Then call calculate using (gross_profit / revenue) * 100.\n"
+    "- Also call rag_search to retrieve business risks.\n"
+    "- Finally combine the actual results into one clear answer.\n\n"
+
+    "5. ACCURACY:\n"
+    "Use only retrieved database values and document passages.\n"
+    "Preserve USD millions as the financial database unit.\n"
+    "Clearly show formulas, inputs, calculated results, and citations.\n"
+    "Never claim a tool was used unless it actually executed.\n\n"
+
+    f"Database schema:\n{schema}"
+),
             },
-            {"role": "user", "content": question},
+            {
+                "role": "user",
+                "content": question,
+            },
         ]
 
         trace: list[ToolCallTrace] = []
@@ -219,19 +322,28 @@ class FinancialResearchAgent:
                 tool_choice="auto",
                 temperature=0.0,
             )
+
             if completion.usage:
                 in_tokens += completion.usage.prompt_tokens
                 out_tokens += completion.usage.completion_tokens
 
             msg = completion.choices[0].message
+
             if not msg.tool_calls:
                 final_text = msg.content or ""
                 break
 
             messages.append(msg.model_dump(exclude_none=True))
+
             for tc in msg.tool_calls:
                 args = json.loads(tc.function.arguments or "{}")
-                result = self._call_tool(tc.function.name, args, trace)
+
+                result = self._call_tool(
+                    tc.function.name,
+                    args,
+                    trace,
+                )
+
                 messages.append(
                     {
                         "role": "tool",
@@ -241,7 +353,13 @@ class FinancialResearchAgent:
                 )
 
         tools_used = list(dict.fromkeys(t.tool for t in trace))
-        cost = self._compute_cost(in_tokens, out_tokens, mode="llm")
+
+        cost = self._compute_cost(
+            in_tokens,
+            out_tokens,
+            mode="llm",
+        )
+
         return AgentResponse(
             question=question,
             answer=final_text,
@@ -258,130 +376,223 @@ class FinancialResearchAgent:
     @staticmethod
     def _extract_last_number(text: str) -> float | None:
         matches = re.findall(r"-?\d+(?:,\d{3})*(?:\.\d+)?", text)
+
         if not matches:
             return None
+
         return float(matches[-1].replace(",", ""))
 
     @staticmethod
     def _extract_citations(trace: list[ToolCallTrace]) -> list[str]:
         citations: list[str] = []
+
         for step in trace:
             if step.tool == "rag_search":
                 for chunk in step.result:
                     cite = f"{chunk['source_file']}#{chunk['section']}"
+
                     if cite not in citations:
                         citations.append(cite)
+
             elif step.tool == "sql_query":
                 cite = "financials.db"
+
                 if cite not in citations:
                     citations.append(cite)
+
         return citations
 
     def _answer_local(self, question: str) -> AgentResponse:
         """Deterministic offline tool-calling planner covering SQL, Calculator, RAG, and Hybrid queries."""
+
         q = question.lower()
         ticker = _detect_ticker(question)
         years = _detect_years(question)
         year = years[-1] if years else 2024
+
         trace: list[ToolCallTrace] = []
-        in_tokens = estimate_tokens(question) + 220  # system prompt + tool schemas equivalent
+        in_tokens = estimate_tokens(question) + 220
 
         answer = ""
         numeric_answer: float | None = None
 
-        # 1. Pure direct arithmetic check (no company mentioned, explicit math)
-        if ticker is None and re.search(r"calculate|compute|what is\s+[\d.(]", q) and not any(
-            kw in q for kw in ("highest", "lowest", "compare", "total", "average", "company", "largest", "rank")
+        # 1. Pure direct arithmetic check.
+        if ticker is None and re.search(
+            r"calculate|compute|what is\s+[\d.(]",
+            q,
+        ) and not any(
+            kw in q
+            for kw in (
+                "highest", "lowest", "compare", "total",
+                "average", "company", "largest", "rank",
+            )
         ):
-            expr_match = re.search(r"[\d().+\-*/^\s]{3,}", question)
+            expr_match = re.search(
+                r"[\d().+\-*/^\s]{3,}",
+                question,
+            )
+
             if expr_match:
                 expr = expr_match.group(0).strip().replace("^", "**")
-                calc = self._call_tool("calculate", {"expression": expr}, trace)
+
+                calc = self._call_tool(
+                    "calculate",
+                    {"expression": expr},
+                    trace,
+                )
+
                 numeric_answer = calc["value"]
                 answer = f"Calculated `{expr}` = {numeric_answer:,.4f}."
-                return self._finalize(question, answer, numeric_answer, trace, in_tokens)
 
-        # 2. Qualitative / annual-report narrative detection
+                return self._finalize(
+                    question, answer, numeric_answer, trace, in_tokens
+                )
+
+        # 2. Qualitative / annual-report narrative detection.
         qualitative_terms = (
-            "risk", "priority", "priorities", "strategy", "strategic", "renewable",
-            "net-zero", "co2", "emissions", "buyback", "repurchase", "dividend",
-            "supplier", "patent", "interchange", "bnpl", "battery", "ppa",
-            "retention", "ndr", "governance", "committee", "ceo", "data center",
-            "ai", "fraud", "silicon", "sovereign", "interconnection", "tariff",
-            "merchant", "wallet", "tpv", "capacity", "gigawatt", "environmental",
-            "target", "focus", "focused", "compare", "outlook", "plan", "explain",
+            "risk", "priority", "priorities", "strategy", "strategic",
+            "renewable", "net-zero", "co2", "emissions", "buyback",
+            "repurchase", "dividend", "supplier", "patent", "interchange",
+            "bnpl", "battery", "ppa", "retention", "ndr", "governance",
+            "committee", "ceo", "data center", "ai", "fraud", "silicon",
+            "sovereign", "interconnection", "tariff", "merchant", "wallet",
+            "tpv", "capacity", "gigawatt", "environmental", "target",
+            "focus", "focused", "compare", "outlook", "plan", "explain",
             "describe", "commentary", "why", "how does",
         )
+
         metric_terms = (
-            "revenue", "gross profit", "gross margin", "operating income", "operating margin",
-            "net income", "net margin", "ebitda", "r&d", "capex", "capital expenditure",
-            "operating cash flow", "free cash flow", "fcf", "debt", "net debt", "cash",
-            "equity", "roe", "return on equity", "eps", "earnings per share", "assets",
-            "liabilities", "segment", "growth", "yoy", "margin", "shares",
+            "revenue", "gross profit", "gross margin", "operating income",
+            "operating margin", "net income", "net margin", "ebitda",
+            "r&d", "capex", "capital expenditure", "operating cash flow",
+            "free cash flow", "fcf", "debt", "net debt", "cash", "equity",
+            "roe", "return on equity", "eps", "earnings per share",
+            "assets", "liabilities", "segment", "growth", "yoy", "margin",
+            "shares",
         )
+
         has_qual = any(t in q for t in qualitative_terms)
         has_metric = any(t in q for t in metric_terms)
 
-        # 3. Hybrid query: both financial metrics/ratios AND annual-report narrative
+        # 3. Hybrid query: financial metrics AND annual-report narrative.
         if ticker and has_qual and has_metric:
             sql_res = self._call_tool(
                 "sql_query",
-                {"sql": f"SELECT * FROM annual_financials WHERE ticker = '{ticker}' AND fiscal_year = {year}"},
+                {
+                    "sql": (
+                        f"SELECT * FROM annual_financials "
+                        f"WHERE ticker = '{ticker}' "
+                        f"AND fiscal_year = {year}"
+                    )
+                },
                 trace,
             )
+
             rag_res = self._call_tool(
                 "rag_search",
-                {"query": question, "ticker": ticker, "top_k": 2},
+                {
+                    "query": question,
+                    "ticker": ticker,
+                    "top_k": 2,
+                },
                 trace,
             )
+
             parts: list[str] = []
+
             if sql_res["rows"]:
                 row = sql_res["rows"][0]
+
                 if "net debt" in q and "ebitda" in q:
                     calc = self._call_tool(
                         "calculate",
-                        {"expression": f"({row['total_debt']} - {row['cash_and_equiv']}) / {row['ebitda']}"},
+                        {
+                            "expression": (
+                                f"({row['total_debt']} - "
+                                f"{row['cash_and_equiv']}) / "
+                                f"{row['ebitda']}"
+                            )
+                        },
                         trace,
                     )
+
                     numeric_answer = calc["value"]
+
                     parts.append(
-                        f"{ticker} FY{year} Net Debt / EBITDA is {numeric_answer:.2f}x "
-                        f"(Debt: ${row['total_debt']:,.0f}M, Cash: ${row['cash_and_equiv']:,.0f}M, EBITDA: ${row['ebitda']:,.0f}M)."
+                        f"{ticker} FY{year} Net Debt / EBITDA is "
+                        f"{numeric_answer:.2f}x "
+                        f"(Debt: ${row['total_debt']:,.0f}M, "
+                        f"Cash: ${row['cash_and_equiv']:,.0f}M, "
+                        f"EBITDA: ${row['ebitda']:,.0f}M)."
                     )
+
                 elif "free cash flow" in q or "fcf" in q:
                     calc = self._call_tool(
                         "calculate",
-                        {"expression": f"{row['operating_cash_flow']} - {row['capex']}"},
+                        {
+                            "expression": (
+                                f"{row['operating_cash_flow']} - "
+                                f"{row['capex']}"
+                            )
+                        },
                         trace,
                     )
+
                     numeric_answer = calc["value"]
+
                     parts.append(
-                        f"{ticker} FY{year} Free Cash Flow is ${numeric_answer:,.1f}M "
-                        f"(OCF: ${row['operating_cash_flow']:,.0f}M − CapEx: ${row['capex']:,.0f}M)."
+                        f"{ticker} FY{year} Free Cash Flow is "
+                        f"${numeric_answer:,.1f}M "
+                        f"(OCF: ${row['operating_cash_flow']:,.0f}M "
+                        f"− CapEx: ${row['capex']:,.0f}M)."
                     )
+
                 elif "r&d" in q:
                     calc = self._call_tool(
                         "calculate",
-                        {"expression": f"({row['r_and_d']} / {row['revenue']}) * 100"},
+                        {
+                            "expression": (
+                                f"({row['r_and_d']} / "
+                                f"{row['revenue']}) * 100"
+                            )
+                        },
                         trace,
                     )
+
                     numeric_answer = calc["value"]
+
                     parts.append(
-                        f"{ticker} FY{year} R&D expense was ${row['r_and_d']:,.0f}M ({numeric_answer:.2f}% of revenue)."
+                        f"{ticker} FY{year} R&D expense was "
+                        f"${row['r_and_d']:,.0f}M "
+                        f"({numeric_answer:.2f}% of revenue)."
                     )
+
                 else:
                     numeric_answer = row["revenue"]
-                    parts.append(f"{ticker} FY{year} revenue was ${row['revenue']:,.0f}M.")
+                    parts.append(
+                        f"{ticker} FY{year} revenue was "
+                        f"${row['revenue']:,.0f}M."
+                    )
+
             if rag_res:
                 snippet = rag_res[0]["text"].replace("\n", " ")
-                parts.append(f"From {rag_res[0]['source_file']} ({rag_res[0]['section']}): {snippet}")
-            answer = " ".join(parts)
-            return self._finalize(question, answer, numeric_answer, trace, in_tokens)
 
-        # 4. Cross-company SQL comparison / ranking queries
+                parts.append(
+                    f"From {rag_res[0]['source_file']} "
+                    f"({rag_res[0]['section']}): {snippet}"
+                )
+
+            answer = " ".join(parts)
+
+            return self._finalize(
+                question, answer, numeric_answer, trace, in_tokens
+            )
+
+        # 4. Cross-company SQL comparison / ranking queries.
         if ticker is None and has_metric:
             if "highest" in q or "largest" in q or "lowest" in q:
                 order = "ASC" if "lowest" in q else "DESC"
+
                 col_map = {
                     "net income": "net_income",
                     "ebitda": "ebitda",
@@ -391,166 +602,458 @@ class FinancialResearchAgent:
                     "r&d": "r_and_d",
                     "revenue": "revenue",
                 }
-                col = next((v for k, v in col_map.items() if k in q), "revenue")
+
+                col = next(
+                    (v for k, v in col_map.items() if k in q),
+                    "revenue",
+                )
+
                 if "operating margin" in q:
                     res = self._call_tool(
                         "sql_query",
                         {
                             "sql": (
-                                f"SELECT c.name, f.ticker, f.operating_income, f.revenue "
-                                f"FROM annual_financials f JOIN companies c ON f.ticker = c.ticker "
+                                f"SELECT c.name, f.ticker, "
+                                f"f.operating_income, f.revenue "
+                                f"FROM annual_financials f "
+                                f"JOIN companies c ON f.ticker = c.ticker "
                                 f"WHERE f.fiscal_year = {year} "
-                                f"ORDER BY (f.operating_income / f.revenue) {order} LIMIT 1"
+                                f"ORDER BY "
+                                f"(f.operating_income / f.revenue) "
+                                f"{order} LIMIT 1"
                             )
                         },
                         trace,
                     )
+
                     row = res["rows"][0]
+
                     calc = self._call_tool(
                         "calculate",
-                        {"expression": f"({row['operating_income']} / {row['revenue']}) * 100"},
+                        {
+                            "expression": (
+                                f"({row['operating_income']} / "
+                                f"{row['revenue']}) * 100"
+                            )
+                        },
                         trace,
                     )
+
                     numeric_answer = calc["value"]
-                    answer = f"{row['name']} ({row['ticker']}) had the {'lowest' if order == 'ASC' else 'highest'} FY{year} operating margin at {numeric_answer:.2f}%."
+
+                    answer = (
+                        f"{row['name']} ({row['ticker']}) had the "
+                        f"{'lowest' if order == 'ASC' else 'highest'} "
+                        f"FY{year} operating margin at "
+                        f"{numeric_answer:.2f}%."
+                    )
+
                 else:
                     res = self._call_tool(
                         "sql_query",
                         {
                             "sql": (
-                                f"SELECT c.name, f.ticker, f.{col} AS value "
-                                f"FROM annual_financials f JOIN companies c ON f.ticker = c.ticker "
-                                f"WHERE f.fiscal_year = {year} ORDER BY f.{col} {order} LIMIT 1"
+                                f"SELECT c.name, f.ticker, "
+                                f"f.{col} AS value "
+                                f"FROM annual_financials f "
+                                f"JOIN companies c ON f.ticker = c.ticker "
+                                f"WHERE f.fiscal_year = {year} "
+                                f"ORDER BY f.{col} {order} LIMIT 1"
                             )
                         },
                         trace,
                     )
+
                     row = res["rows"][0]
                     numeric_answer = float(row["value"])
-                    answer = f"{row['name']} ({row['ticker']}) had the {'lowest' if order == 'ASC' else 'highest'} FY{year} {col.replace('_', ' ')} at ${numeric_answer:,.1f}M."
-                return self._finalize(question, answer, numeric_answer, trace, in_tokens)
+
+                    answer = (
+                        f"{row['name']} ({row['ticker']}) had the "
+                        f"{'lowest' if order == 'ASC' else 'highest'} "
+                        f"FY{year} {col.replace('_', ' ')} at "
+                        f"${numeric_answer:,.1f}M."
+                    )
+
+                return self._finalize(
+                    question, answer, numeric_answer, trace, in_tokens
+                )
 
             if "total" in q or "combined" in q:
                 col = "net_income" if "net income" in q else "revenue"
+
                 res = self._call_tool(
                     "sql_query",
-                    {"sql": f"SELECT SUM({col}) AS total_val FROM annual_financials WHERE fiscal_year = {year}"},
+                    {
+                        "sql": (
+                            f"SELECT SUM({col}) AS total_val "
+                            f"FROM annual_financials "
+                            f"WHERE fiscal_year = {year}"
+                        )
+                    },
                     trace,
                 )
-                numeric_answer = float(res["rows"][0]["total_val"])
-                answer = f"Combined FY{year} {col.replace('_', ' ')} across all three companies was ${numeric_answer:,.1f}M."
-                return self._finalize(question, answer, numeric_answer, trace, in_tokens)
 
-        # 5. Single-company SQL + Calculator queries (ratios, YoY growth, segments, lookups)
+                numeric_answer = float(res["rows"][0]["total_val"])
+
+                answer = (
+                    f"Combined FY{year} {col.replace('_', ' ')} "
+                    f"across all three companies was "
+                    f"${numeric_answer:,.1f}M."
+                )
+
+                return self._finalize(
+                    question, answer, numeric_answer, trace, in_tokens
+                )
+
+        # 5. Single-company SQL + Calculator queries.
         if ticker and has_metric:
-            # Segment revenue
+
+            # Segment revenue.
             if "segment" in q:
                 res = self._call_tool(
                     "sql_query",
                     {
                         "sql": (
                             f"SELECT segment, revenue FROM segment_revenue "
-                            f"WHERE ticker = '{ticker}' AND fiscal_year = {year} ORDER BY revenue DESC"
+                            f"WHERE ticker = '{ticker}' "
+                            f"AND fiscal_year = {year} "
+                            f"ORDER BY revenue DESC"
                         )
                     },
                     trace,
                 )
+
                 rows = res["rows"]
+
                 if "largest" in q or "top" in q or "highest" in q:
                     top = rows[0]
                     numeric_answer = float(top["revenue"])
-                    answer = f"{ticker}'s largest FY{year} segment was {top['segment']} with ${numeric_answer:,.1f}M in revenue."
-                else:
-                    summary = ", ".join(f"{r['segment']}: ${r['revenue']:,.0f}M" for r in rows)
-                    numeric_answer = float(rows[0]["revenue"]) if rows else None
-                    answer = f"{ticker} FY{year} segment revenue — {summary}."
-                return self._finalize(question, answer, numeric_answer, trace, in_tokens)
 
-            # YoY growth (requires two years)
+                    answer = (
+                        f"{ticker}'s largest FY{year} segment was "
+                        f"{top['segment']} with "
+                        f"${numeric_answer:,.1f}M in revenue."
+                    )
+
+                else:
+                    summary = ", ".join(
+                        f"{r['segment']}: ${r['revenue']:,.0f}M"
+                        for r in rows
+                    )
+
+                    numeric_answer = (
+                        float(rows[0]["revenue"]) if rows else None
+                    )
+
+                    answer = (
+                        f"{ticker} FY{year} segment revenue — {summary}."
+                    )
+
+                return self._finalize(
+                    question, answer, numeric_answer, trace, in_tokens
+                )
+
+            # YoY growth.
             if "growth" in q or "yoy" in q or len(years) == 2:
-                y_prev, y_curr = (years[0], years[1]) if len(years) == 2 else (year - 1, year)
-                col = "net_income" if "net income" in q else ("ebitda" if "ebitda" in q else "revenue")
+                y_prev, y_curr = (
+                    (years[0], years[1])
+                    if len(years) == 2
+                    else (year - 1, year)
+                )
+
+                col = (
+                    "net_income"
+                    if "net income" in q
+                    else ("ebitda" if "ebitda" in q else "revenue")
+                )
+
                 res = self._call_tool(
                     "sql_query",
                     {
                         "sql": (
-                            f"SELECT fiscal_year, {col} AS val FROM annual_financials "
-                            f"WHERE ticker = '{ticker}' AND fiscal_year IN ({y_prev}, {y_curr}) ORDER BY fiscal_year"
+                            f"SELECT fiscal_year, {col} AS val "
+                            f"FROM annual_financials "
+                            f"WHERE ticker = '{ticker}' "
+                            f"AND fiscal_year IN ({y_prev}, {y_curr}) "
+                            f"ORDER BY fiscal_year"
                         )
                     },
                     trace,
                 )
-                by_year = {r["fiscal_year"]: float(r["val"]) for r in res["rows"]}
+
+                by_year = {
+                    r["fiscal_year"]: float(r["val"])
+                    for r in res["rows"]
+                }
+
                 if y_prev in by_year and y_curr in by_year:
                     calc = self._call_tool(
                         "calculate",
-                        {"expression": f"(({by_year[y_curr]} - {by_year[y_prev]}) / {by_year[y_prev]}) * 100"},
+                        {
+                            "expression": (
+                                f"(({by_year[y_curr]} - "
+                                f"{by_year[y_prev]}) / "
+                                f"{by_year[y_prev]}) * 100"
+                            )
+                        },
                         trace,
                     )
-                    numeric_answer = calc["value"]
-                    answer = (
-                        f"{ticker} {col.replace('_', ' ')} grew {numeric_answer:.2f}% from FY{y_prev} "
-                        f"(${by_year[y_prev]:,.0f}M) to FY{y_curr} (${by_year[y_curr]:,.0f}M)."
-                    )
-                    return self._finalize(question, answer, numeric_answer, trace, in_tokens)
 
-            # Fetch row for ratios & direct lookups
+                    numeric_answer = calc["value"]
+
+                    answer = (
+                        f"{ticker} {col.replace('_', ' ')} grew "
+                        f"{numeric_answer:.2f}% from FY{y_prev} "
+                        f"(${by_year[y_prev]:,.0f}M) to FY{y_curr} "
+                        f"(${by_year[y_curr]:,.0f}M)."
+                    )
+
+                    return self._finalize(
+                        question, answer, numeric_answer, trace, in_tokens
+                    )
+
+            # Fetch row for ratios and direct lookups.
             res = self._call_tool(
                 "sql_query",
-                {"sql": f"SELECT * FROM annual_financials WHERE ticker = '{ticker}' AND fiscal_year = {year}"},
+                {
+                    "sql": (
+                        f"SELECT * FROM annual_financials "
+                        f"WHERE ticker = '{ticker}' "
+                        f"AND fiscal_year = {year}"
+                    )
+                },
                 trace,
             )
+
             if res["rows"]:
                 row = res["rows"][0]
+
                 if "gross margin" in q:
-                    calc = self._call_tool("calculate", {"expression": f"({row['gross_profit']} / {row['revenue']}) * 100"}, trace)
+                    calc = self._call_tool(
+                        "calculate",
+                        {
+                            "expression": (
+                                f"({row['gross_profit']} / "
+                                f"{row['revenue']}) * 100"
+                            )
+                        },
+                        trace,
+                    )
+
                     numeric_answer = calc["value"]
-                    answer = f"{ticker} FY{year} gross margin was {numeric_answer:.2f}% (${row['gross_profit']:,.0f}M / ${row['revenue']:,.0f}M)."
+
+                    answer = (
+                        f"{ticker} FY{year} gross margin was "
+                        f"{numeric_answer:.2f}% "
+                        f"(${row['gross_profit']:,.0f}M / "
+                        f"${row['revenue']:,.0f}M)."
+                    )
+
                 elif "operating margin" in q:
-                    calc = self._call_tool("calculate", {"expression": f"({row['operating_income']} / {row['revenue']}) * 100"}, trace)
+                    calc = self._call_tool(
+                        "calculate",
+                        {
+                            "expression": (
+                                f"({row['operating_income']} / "
+                                f"{row['revenue']}) * 100"
+                            )
+                        },
+                        trace,
+                    )
+
                     numeric_answer = calc["value"]
-                    answer = f"{ticker} FY{year} operating margin was {numeric_answer:.2f}% (${row['operating_income']:,.0f}M / ${row['revenue']:,.0f}M)."
+
+                    answer = (
+                        f"{ticker} FY{year} operating margin was "
+                        f"{numeric_answer:.2f}% "
+                        f"(${row['operating_income']:,.0f}M / "
+                        f"${row['revenue']:,.0f}M)."
+                    )
+
                 elif "net margin" in q:
-                    calc = self._call_tool("calculate", {"expression": f"({row['net_income']} / {row['revenue']}) * 100"}, trace)
+                    calc = self._call_tool(
+                        "calculate",
+                        {
+                            "expression": (
+                                f"({row['net_income']} / "
+                                f"{row['revenue']}) * 100"
+                            )
+                        },
+                        trace,
+                    )
+
                     numeric_answer = calc["value"]
-                    answer = f"{ticker} FY{year} net profit margin was {numeric_answer:.2f}% (${row['net_income']:,.0f}M / ${row['revenue']:,.0f}M)."
-                elif "free cash flow" in q or "fcf margin" in q or "fcf" in q:
+
+                    answer = (
+                        f"{ticker} FY{year} net profit margin was "
+                        f"{numeric_answer:.2f}% "
+                        f"(${row['net_income']:,.0f}M / "
+                        f"${row['revenue']:,.0f}M)."
+                    )
+
+                elif (
+                    "free cash flow" in q
+                    or "fcf margin" in q
+                    or "fcf" in q
+                ):
                     if "margin" in q:
                         calc = self._call_tool(
                             "calculate",
-                            {"expression": f"(({row['operating_cash_flow']} - {row['capex']}) / {row['revenue']}) * 100"},
+                            {
+                                "expression": (
+                                    f"(({row['operating_cash_flow']} - "
+                                    f"{row['capex']}) / "
+                                    f"{row['revenue']}) * 100"
+                                )
+                            },
                             trace,
                         )
+
                         numeric_answer = calc["value"]
-                        answer = f"{ticker} FY{year} FCF margin was {numeric_answer:.2f}%."
+                        answer = (
+                            f"{ticker} FY{year} FCF margin was "
+                            f"{numeric_answer:.2f}%."
+                        )
+
                     else:
-                        calc = self._call_tool("calculate", {"expression": f"{row['operating_cash_flow']} - {row['capex']}"}, trace)
+                        calc = self._call_tool(
+                            "calculate",
+                            {
+                                "expression": (
+                                    f"{row['operating_cash_flow']} - "
+                                    f"{row['capex']}"
+                                )
+                            },
+                            trace,
+                        )
+
                         numeric_answer = calc["value"]
-                        answer = f"{ticker} FY{year} Free Cash Flow was ${numeric_answer:,.1f}M (${row['operating_cash_flow']:,.0f}M − ${row['capex']:,.0f}M)."
+
+                        answer = (
+                            f"{ticker} FY{year} Free Cash Flow was "
+                            f"${numeric_answer:,.1f}M "
+                            f"(${row['operating_cash_flow']:,.0f}M "
+                            f"− ${row['capex']:,.0f}M)."
+                        )
+
                 elif "debt-to-equity" in q or "debt to equity" in q:
-                    calc = self._call_tool("calculate", {"expression": f"{row['total_debt']} / {row['stockholders_equity']}"}, trace)
+                    calc = self._call_tool(
+                        "calculate",
+                        {
+                            "expression": (
+                                f"{row['total_debt']} / "
+                                f"{row['stockholders_equity']}"
+                            )
+                        },
+                        trace,
+                    )
+
                     numeric_answer = calc["value"]
-                    answer = f"{ticker} FY{year} debt-to-equity ratio was {numeric_answer:.2f}x."
+                    answer = (
+                        f"{ticker} FY{year} debt-to-equity ratio was "
+                        f"{numeric_answer:.2f}x."
+                    )
+
                 elif "net debt" in q and "ebitda" in q:
-                    calc = self._call_tool("calculate", {"expression": f"({row['total_debt']} - {row['cash_and_equiv']}) / {row['ebitda']}"}, trace)
+                    calc = self._call_tool(
+                        "calculate",
+                        {
+                            "expression": (
+                                f"({row['total_debt']} - "
+                                f"{row['cash_and_equiv']}) / "
+                                f"{row['ebitda']}"
+                            )
+                        },
+                        trace,
+                    )
+
                     numeric_answer = calc["value"]
-                    answer = f"{ticker} FY{year} net debt / EBITDA was {numeric_answer:.2f}x."
+                    answer = (
+                        f"{ticker} FY{year} net debt / EBITDA was "
+                        f"{numeric_answer:.2f}x."
+                    )
+
                 elif "net debt" in q:
-                    calc = self._call_tool("calculate", {"expression": f"{row['total_debt']} - {row['cash_and_equiv']}"}, trace)
+                    calc = self._call_tool(
+                        "calculate",
+                        {
+                            "expression": (
+                                f"{row['total_debt']} - "
+                                f"{row['cash_and_equiv']}"
+                            )
+                        },
+                        trace,
+                    )
+
                     numeric_answer = calc["value"]
-                    answer = f"{ticker} FY{year} net debt was ${numeric_answer:,.1f}M."
+                    answer = (
+                        f"{ticker} FY{year} net debt was "
+                        f"${numeric_answer:,.1f}M."
+                    )
+
                 elif "roe" in q or "return on equity" in q:
-                    calc = self._call_tool("calculate", {"expression": f"({row['net_income']} / {row['stockholders_equity']}) * 100"}, trace)
+                    calc = self._call_tool(
+                        "calculate",
+                        {
+                            "expression": (
+                                f"({row['net_income']} / "
+                                f"{row['stockholders_equity']}) * 100"
+                            )
+                        },
+                        trace,
+                    )
+
                     numeric_answer = calc["value"]
-                    answer = f"{ticker} FY{year} Return on Equity (ROE) was {numeric_answer:.2f}%."
+                    answer = (
+                        f"{ticker} FY{year} Return on Equity (ROE) "
+                        f"was {numeric_answer:.2f}%."
+                    )
+
                 elif "eps" in q or "earnings per share" in q:
-                    calc = self._call_tool("calculate", {"expression": f"{row['net_income']} / {row['shares_out_m']}"}, trace)
+                    calc = self._call_tool(
+                        "calculate",
+                        {
+                            "expression": (
+                                f"{row['net_income']} / "
+                                f"{row['shares_out_m']}"
+                            )
+                        },
+                        trace,
+                    )
+
                     numeric_answer = calc["value"]
-                    answer = f"{ticker} FY{year} EPS was ${numeric_answer:.2f} per share."
-                elif "r&d" in q and ("%" in q or "percent" in q or "percentage" in q or "share" in q or "ratio" in q):
-                    calc = self._call_tool("calculate", {"expression": f"({row['r_and_d']} / {row['revenue']}) * 100"}, trace)
+                    answer = (
+                        f"{ticker} FY{year} EPS was "
+                        f"${numeric_answer:.2f} per share."
+                    )
+
+                elif (
+                    "r&d" in q
+                    and (
+                        "%" in q
+                        or "percent" in q
+                        or "percentage" in q
+                        or "share" in q
+                        or "ratio" in q
+                    )
+                ):
+                    calc = self._call_tool(
+                        "calculate",
+                        {
+                            "expression": (
+                                f"({row['r_and_d']} / "
+                                f"{row['revenue']}) * 100"
+                            )
+                        },
+                        trace,
+                    )
+
                     numeric_answer = calc["value"]
-                    answer = f"{ticker} FY{year} R&D as a percentage of revenue was {numeric_answer:.2f}%."
+                    answer = (
+                        f"{ticker} FY{year} R&D as a percentage "
+                        f"of revenue was {numeric_answer:.2f}%."
+                    )
+
                 else:
                     direct_map = {
                         "ebitda": "ebitda",
@@ -569,20 +1072,53 @@ class FinancialResearchAgent:
                         "liabilities": "total_liabilities",
                         "revenue": "revenue",
                     }
-                    col = next((v for k, v in direct_map.items() if k in q), "revenue")
-                    numeric_answer = float(row[col])
-                    answer = f"{ticker} FY{year} {col.replace('_', ' ')} was ${numeric_answer:,.1f}M."
-                return self._finalize(question, answer, numeric_answer, trace, in_tokens)
 
-        # 6. Default qualitative RAG lookup
-        rag_res = self._call_tool("rag_search", {"query": question, "ticker": ticker, "top_k": 3}, trace)
+                    col = next(
+                        (v for k, v in direct_map.items() if k in q),
+                        "revenue",
+                    )
+
+                    numeric_answer = float(row[col])
+
+                    answer = (
+                        f"{ticker} FY{year} {col.replace('_', ' ')} "
+                        f"was ${numeric_answer:,.1f}M."
+                    )
+
+                return self._finalize(
+                    question, answer, numeric_answer, trace, in_tokens
+                )
+
+        # 6. Default qualitative RAG lookup.
+        rag_res = self._call_tool(
+            "rag_search",
+            {
+                "query": question,
+                "ticker": ticker,
+                "top_k": 3,
+            },
+            trace,
+        )
+
         if rag_res:
             top = rag_res[0]
-            answer = f"[{top['source_file']} — {top['section']}]\n{top['text']}"
+
+            answer = (
+                f"[{top['source_file']} — {top['section']}]\n"
+                f"{top['text']}"
+            )
+
             numeric_answer = self._extract_last_number(top["text"])
+
         else:
-            answer = "No relevant annual report passage or structured financial data found."
-        return self._finalize(question, answer, numeric_answer, trace, in_tokens)
+            answer = (
+                "No relevant annual report passage or structured "
+                "financial data found."
+            )
+
+        return self._finalize(
+            question, answer, numeric_answer, trace, in_tokens
+        )
 
     def _finalize(
         self,
@@ -592,11 +1128,20 @@ class FinancialResearchAgent:
         trace: list[ToolCallTrace],
         in_tokens: int,
     ) -> AgentResponse:
+
         context_str = json.dumps([t.result for t in trace])
+
         total_in = in_tokens + estimate_tokens(context_str)
         total_out = estimate_tokens(answer)
+
         tools_used = list(dict.fromkeys(t.tool for t in trace))
-        cost = self._compute_cost(total_in, total_out, mode="local")
+
+        cost = self._compute_cost(
+            total_in,
+            total_out,
+            mode="local",
+        )
+
         return AgentResponse(
             question=question,
             answer=answer,
