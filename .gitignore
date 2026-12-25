@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+build/
+dist/
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Testing
+.pytest_cache/
+.coverage
+
+# Env / Secrets
+.env
+.env.*
+!.env.example
+
+# Generated binary / local DB / checkpoints
+*.pt
+*.pth
+*.safetensors
+*.bin
+*.sqlite-journal
+data/financials.db
+data/raw/
+checkpoints/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

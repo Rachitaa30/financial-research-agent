@@ -1,0 +1,7 @@
+# Core offline dependencies (no API keys required)
+numpy>=1.26.0
+pytest>=8.0.0
+
+# Optional: uncomment to enable live OpenAI-compatible LLM tool calling
+# openai>=1.30.0
+# python-dotenv>=1.0.0

@@ -1,0 +1,218 @@
+[
+  {
+    "id": "sql_01",
+    "category": "sql",
+    "question": "What was Meridian Payments' revenue in 2024?",
+    "expected_tools": ["sql_query"],
+    "expected_numeric": 32850.0,
+    "tolerance": 0.5,
+    "expected_keywords": ["32,850"]
+  },
+  {
+    "id": "sql_02",
+    "category": "sql",
+    "question": "What was Aurora Cloud's capex in 2024?",
+    "expected_tools": ["sql_query"],
+    "expected_numeric": 4850.0,
+    "tolerance": 0.5,
+    "expected_keywords": ["4,850"]
+  },
+  {
+    "id": "sql_03",
+    "category": "sql",
+    "question": "What was Helios Grid's EBITDA in 2024?",
+    "expected_tools": ["sql_query"],
+    "expected_numeric": 3520.0,
+    "tolerance": 0.5,
+    "expected_keywords": ["3,520"]
+  },
+  {
+    "id": "sql_04",
+    "category": "sql",
+    "question": "Which company had the highest revenue in 2024?",
+    "expected_tools": ["sql_query"],
+    "expected_numeric": 32850.0,
+    "tolerance": 0.5,
+    "expected_keywords": ["Meridian", "MRDP"]
+  },
+  {
+    "id": "sql_05",
+    "category": "sql",
+    "question": "What was the combined revenue of all three companies in 2024?",
+    "expected_tools": ["sql_query"],
+    "expected_numeric": 59734.0,
+    "tolerance": 1.0,
+    "expected_keywords": ["59,734"]
+  },
+  {
+    "id": "sql_06",
+    "category": "sql",
+    "question": "What was Aurora Cloud's largest revenue segment in 2024?",
+    "expected_tools": ["sql_query"],
+    "expected_numeric": 8890.0,
+    "tolerance": 0.5,
+    "expected_keywords": ["Cloud Compute", "8,890"]
+  },
+  {
+    "id": "calc_01",
+    "category": "calculator",
+    "question": "Calculate (32850 - 29771) / 29771 * 100",
+    "expected_tools": ["calculate"],
+    "expected_numeric": 10.3423,
+    "tolerance": 0.05,
+    "expected_keywords": ["10.34"]
+  },
+  {
+    "id": "calc_02",
+    "category": "sql+calculator",
+    "question": "What was Meridian Payments' gross margin in 2024?",
+    "expected_tools": ["sql_query", "calculate"],
+    "expected_numeric": 57.0015,
+    "tolerance": 0.05,
+    "expected_keywords": ["57.00%"]
+  },
+  {
+    "id": "calc_03",
+    "category": "sql+calculator",
+    "question": "What was Aurora Cloud's YoY revenue growth from 2023 to 2024?",
+    "expected_tools": ["sql_query", "calculate"],
+    "expected_numeric": 30.0,
+    "tolerance": 0.05,
+    "expected_keywords": ["30.00%"]
+  },
+  {
+    "id": "calc_04",
+    "category": "sql+calculator",
+    "question": "What was Helios Grid's free cash flow in 2024?",
+    "expected_tools": ["sql_query", "calculate"],
+    "expected_numeric": 280.0,
+    "tolerance": 0.5,
+    "expected_keywords": ["280"]
+  },
+  {
+    "id": "calc_05",
+    "category": "sql+calculator",
+    "question": "What was Meridian Payments' Return on Equity (ROE) in 2024?",
+    "expected_tools": ["sql_query", "calculate"],
+    "expected_numeric": 21.8566,
+    "tolerance": 0.05,
+    "expected_keywords": ["21.86%"]
+  },
+  {
+    "id": "calc_06",
+    "category": "sql+calculator",
+    "question": "What was Meridian Payments' EPS in 2024?",
+    "expected_tools": ["sql_query", "calculate"],
+    "expected_numeric": 5.2649,
+    "tolerance": 0.02,
+    "expected_keywords": ["5.26"]
+  },
+  {
+    "id": "calc_07",
+    "category": "sql+calculator",
+    "question": "What was Helios Grid's debt-to-equity ratio in 2024?",
+    "expected_tools": ["sql_query", "calculate"],
+    "expected_numeric": 1.3644,
+    "tolerance": 0.02,
+    "expected_keywords": ["1.36"]
+  },
+  {
+    "id": "calc_08",
+    "category": "sql+calculator",
+    "question": "What was Aurora Cloud's operating margin in 2024?",
+    "expected_tools": ["sql_query", "calculate"],
+    "expected_numeric": 17.9998,
+    "tolerance": 0.05,
+    "expected_keywords": ["18.00%"]
+  },
+  {
+    "id": "calc_09",
+    "category": "sql+calculator",
+    "question": "Which company had the highest operating margin in 2024?",
+    "expected_tools": ["sql_query", "calculate"],
+    "expected_numeric": 23.9945,
+    "tolerance": 0.1,
+    "expected_keywords": ["Helios", "23.99%"]
+  },
+  {
+    "id": "calc_10",
+    "category": "sql+calculator",
+    "question": "What was Meridian Payments' FCF margin in 2024?",
+    "expected_tools": ["sql_query", "calculate"],
+    "expected_numeric": 22.8919,
+    "tolerance": 0.05,
+    "expected_keywords": ["22.89%"]
+  },
+  {
+    "id": "rag_01",
+    "category": "rag",
+    "question": "What are Meridian Payments' main risk factors regarding interchange fees?",
+    "expected_tools": ["rag_search"],
+    "expected_numeric": null,
+    "tolerance": 0.0,
+    "expected_keywords": ["interchange", "40", "65", "basis points"]
+  },
+  {
+    "id": "rag_02",
+    "category": "rag",
+    "question": "What is Aurora Cloud's Net Dollar Retention (NDR) in FY2024?",
+    "expected_tools": ["rag_search"],
+    "expected_numeric": null,
+    "tolerance": 0.0,
+    "expected_keywords": ["124%", "129%"]
+  },
+  {
+    "id": "rag_03",
+    "category": "rag",
+    "question": "How much CO2 did Helios Grid displace in FY2024?",
+    "expected_tools": ["rag_search"],
+    "expected_numeric": null,
+    "tolerance": 0.0,
+    "expected_keywords": ["14.2 million", "CO2"]
+  },
+  {
+    "id": "rag_04",
+    "category": "rag",
+    "question": "What supplier concentration risk does Aurora Cloud face?",
+    "expected_tools": ["rag_search"],
+    "expected_numeric": null,
+    "tolerance": 0.0,
+    "expected_keywords": ["68%", "single semiconductor vendor"]
+  },
+  {
+    "id": "rag_05",
+    "category": "rag",
+    "question": "How did AI fraud prevention impact Meridian Payments?",
+    "expected_tools": ["rag_search"],
+    "expected_numeric": null,
+    "expected_keywords": ["19 basis points", "graph neural networks"],
+    "tolerance": 0.0
+  },
+  {
+    "id": "rag_06",
+    "category": "rag",
+    "question": "What are Helios Grid's battery storage co-location priorities?",
+    "expected_tools": ["rag_search"],
+    "expected_numeric": null,
+    "tolerance": 0.0,
+    "expected_keywords": ["60%", "four-hour battery"]
+  },
+  {
+    "id": "hybrid_01",
+    "category": "hybrid",
+    "question": "What is Helios Grid's net debt to EBITDA ratio in 2024 and how does it compare to its target?",
+    "expected_tools": ["sql_query", "calculate", "rag_search"],
+    "expected_numeric": 3.9205,
+    "tolerance": 0.05,
+    "expected_keywords": ["3.92", "4.5x"]
+  },
+  {
+    "id": "hybrid_02",
+    "category": "hybrid",
+    "question": "What was Aurora Cloud's R&D as a percentage of revenue in 2024 and what did R&D focus on?",
+    "expected_tools": ["sql_query", "calculate", "rag_search"],
+    "expected_numeric": 22.9977,
+    "tolerance": 0.05,
+    "expected_keywords": ["23.00%", "quantized"]
+  }
+]
